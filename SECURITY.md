@@ -76,3 +76,30 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
+
+## Verify the pinned runtime images
+
+After a successful protected main build, the runtime signing workflow reads
+the two exact references from `chart/waf-hop/files/images.json`. It checks
+the successful revision, signs the agent and NGINX digests in GHCR with
+Cosign and verifies them by workflow identity. It cannot change the chart
+or publish new runtime image bytes. This signature records verification
+by the chart project. It is separate from upstream build provenance.
+
+```sh
+jq -r '.agent, .nginx' chart/waf-hop/files/images.json | while read -r ref; do
+  cosign verify --certificate-identity https://github.com/ZarinLab/shieldwarden/.github/workflows/runtime-sign.yml@refs/heads/main \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" || exit 1
+done
+```
+
+### Platform signatures
+
+From v0.5.7, run `bash scripts/verify-peers.sh` from the matching checkout
+with jq and Cosign installed. The same check in CI requires the SmartSync
+and Shared Files image digests to be signed by their own protected release
+workflows. The separate runtime signature covers each tested agent and
+NGINX digest. Verify it using the GitHub issuer above and the identity
+`https://github.com/ZarinLab/shieldwarden/.github/workflows/runtime-sign.yml@refs/heads/main`.
+This attests to the integration tests on the pinned images. It does not
+identify a new build of the upstream agent.

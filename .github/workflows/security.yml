@@ -63,3 +63,8 @@ jobs:
           python3 tests/test_findings.py > "$RUNNER_TEMP/gate-test.log"
           scripts/scan-runtime.sh
           scripts/scan-platform.sh
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - name: Require signed learning images from their release workflows
+        run: bash scripts/verify-peers.sh

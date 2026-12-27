@@ -1,5 +1,5 @@
 {
-  "merger": "ghcr.io/zarinlab/smartsync@sha256:e782b628042a595f4f09de9256b3236319db8988bfc954a1d2b6b640998d53e1",
-  "storage": "ghcr.io/zarinlab/smartsync-shared-files@sha256:60542ca54d18b054a9091e60ef622f838dd055366bbc459404d665354aa54bf1",
+  "merger": "ghcr.io/zarinlab/smartsync@sha256:8ba60c749fa4b1b60b5950738496d837db55333683e2861f7e3e075172488eef",
+  "storage": "ghcr.io/zarinlab/smartsync-shared-files@sha256:6dbc9ab01a870ed479352f60b754214d57707742cb7de46c64857dcacc1ddec6",
   "proxy": "ghcr.io/zarinlab/waf-hop-nginx@sha256:1915258bb401bd2254fd126d30575a835fa1b007388a54bc7aaefc621c3a6666"
 }
