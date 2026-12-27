@@ -1,7 +1,13 @@
 """Offline and authorization invariants of the optional chart profile."""
+import hashlib
+import http.client
+import http.server
 import json
+import os
 from pathlib import Path
 import runpy
+import tempfile
+import threading
 import unittest
 import unittest.mock
 
@@ -15,6 +21,44 @@ def render(*flags, invalid=False):
 
 
 class Tuning(unittest.TestCase):
+    def test_dashboard_headers(self):
+        handler = runpy.run_path(str(ROOT / "tuning/dashboard.py"))["Dashboard"]
+        email = "viewer@example.org"
+        identity = {"X-GW-Email": email, "X-GW-Sub": "test-viewer"}
+        viewer = hashlib.sha256(email.encode()).hexdigest()
+        with (tempfile.TemporaryDirectory() as folder,
+              unittest.mock.patch.dict(os.environ, VIEWER_SHA256=viewer),
+              http.server.HTTPServer(("127.0.0.1", 0), handler) as server):
+            page = Path(folder, "view.html")
+            with unittest.mock.patch.dict(handler.do_GET.__globals__, PAGE=page):
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    for path, headers, code in [
+                        ("/waf-learning/", {}, 403),
+                        ("/elsewhere", identity, 404),
+                        ("/waf-learning/", identity, 503),
+                        ("/waf-learning/", identity, 200),
+                    ]:
+                        with self.subTest(status=code):
+                            if code == 200:
+                                page.write_bytes(b"dashboard")
+                            client = http.client.HTTPConnection(*server.server_address, timeout=3)
+                            try:
+                                client.request("GET", path, headers=headers)
+                                with client.getresponse() as reply:
+                                    self.assertEqual(reply.status, code)
+                                    self.assertEqual(reply.getheader("X-Content-Type-Options"), "nosniff")
+                                    self.assertEqual(reply.getheader("X-Frame-Options"), "DENY")
+                                    self.assertEqual(reply.getheader("Cache-Control"), "private, no-store")
+                                    self.assertIn("frame-ancestors 'none'", reply.getheader("Content-Security-Policy"))
+                                    self.assertEqual(b"dashboard" in reply.read(), code == 200)
+                            finally:
+                                client.close()
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=3)
+
     def test_storage_tenant(self):
         send = runpy.run_path(str(ROOT / "tuning/collect.py"))["send"]
         conn = unittest.mock.Mock()
