@@ -1,5 +1,6 @@
 """Disconnected site integration, policy boundaries and invalid configurations."""
 from pathlib import Path
+import json
 import subprocess
 import unittest
 
@@ -60,6 +61,16 @@ class Site(unittest.TestCase):
             render(*SITE, "--set", flag + "=true", "--set-string",
                    base + source + r".companion-drain\.sh=bad", invalid=True)
         render(*SITE, "--set-string", flag + "=yes", invalid=True)
+
+    def test_node_ports_are_opt_in_per_service(self):
+        services = yaml.safe_load((ROOT / "examples/site.yaml").read_text())["site"]["hop"]["services"]
+        key = "allocateLoadBalancerNodePorts"
+        services[0][key] = True
+        docs = render(*SITE, "--set-json", "site.hop.services=" + json.dumps(services))
+        self.assertIs(docs["Service", "public-edge"]["spec"][key], True)
+        self.assertIs(docs["Service", "private-edge"]["spec"][key], False)
+        services[0][key] = "false"
+        render(*SITE, "--set-json", "site.hop.services=" + json.dumps(services), invalid=True)
 
     def test_roles(self):
         docs = render(*SITE)

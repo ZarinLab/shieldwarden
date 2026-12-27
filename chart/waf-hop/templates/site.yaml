@@ -113,7 +113,7 @@ spec:
   selector: {{ $w.selector | toJson }}
   {{- if $hop }}
   type: LoadBalancer
-  allocateLoadBalancerNodePorts: false
+  allocateLoadBalancerNodePorts: {{ $service.allocateLoadBalancerNodePorts | default false }}
   externalTrafficPolicy: {{ $service.trafficPolicy }}
   ports: {{ $service.ports | toJson }}
   {{- else }}

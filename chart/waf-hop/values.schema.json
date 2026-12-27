@@ -1195,6 +1195,10 @@
         "metadata": {
           "$ref": "#/definitions/metadata"
         },
+        "allocateLoadBalancerNodePorts": {
+          "type": "boolean",
+          "default": false
+        },
         "trafficPolicy": {
           "enum": [
             "Cluster",
