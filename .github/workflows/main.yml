@@ -18,6 +18,7 @@ jobs:
     concurrency: stable-release
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -63,6 +64,11 @@ jobs:
           scripts/build-history.sh dist
           scripts/build-history.sh dist tuning
 
+      - name: Install pinned Cosign
+        if: steps.candidate.outputs.tag
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
       - name: Publish checksummed assets from the verified revision
         if: steps.candidate.outputs.tag
         env:
@@ -72,4 +78,9 @@ jobs:
           set -euo pipefail
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           (cd dist && sha256sum ./* >SHA256SUMS && sha256sum -c SHA256SUMS)
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/SHA256SUMS
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
