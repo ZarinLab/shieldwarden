@@ -130,6 +130,64 @@ class Install(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.discover(self.svc, self.slices, 80)
 
+    def rotate(self, *args, current="", chart=None, race=False, mode="offline", helm="v4.3.3"):
+        commands, revisions = [], iter(["2", "2", "3" if race else "2"])
+        chart = chart or "waf-hop-" + yaml.safe_load((install.chart_path() / "Chart.yaml").read_text())["version"]
+        def tool(*cmd, body=None, sensitive=False):
+            commands.append(cmd)
+            if cmd[:2] in (("helm", "template"), ("helm", "show")):
+                return self.runner(*cmd, body=body)
+            if cmd[0] == "kubectl":
+                return self.run_tool(*cmd, body=body, sensitive=sensitive)
+            if cmd[:2] == ("helm", "version"):
+                return helm
+            self.assertIn("--kube-context=lab", cmd)
+            if cmd[1] == "list":
+                return json.dumps([dict(name="edge", namespace="inspection", revision=next(revisions),
+                                        status="deployed", chart=chart)])
+            if cmd[1] == "get":
+                self.assertTrue(sensitive)
+                return json.dumps({"offline": {"enabled": mode == "offline", "gatewayIPv4": "10.0.0.42",
+                                               "modelSecret": "old-model" if current else "", "modelSHA256": current},
+                                   "site": {"enabled": mode == "site"}})
+            self.assertEqual(cmd[1], "upgrade")
+            self.assertIn("--reuse-values", cmd)
+            self.assertIn("--wait", cmd)
+            self.assertIn("--atomic" if helm.startswith("v3") else "--rollback-on-failure", cmd)
+            self.assertTrue(sensitive)
+            self.change = json.loads(body)
+            return ""
+
+        argv = ["install.py", "update-model", "--context", "lab", "--namespace", "inspection", *args]
+        with patch.object(install, "run", tool), patch.object(sys, "argv", argv), patch("sys.stdout", io.StringIO()) as out:
+            install.main()
+        self.assertNotIn(self.raw.decode(), out.getvalue())
+        self.assertNotIn("delete", str(commands))
+        return commands
+
+    def test_rotate(self):
+        model = ("--model", str(self.model))
+        preview = self.rotate(*model, current="a" * 64)
+        self.assertEqual(preview[-1][1], "template")
+        self.assertFalse(any(c[0] == "kubectl" or "upgrade" in c for c in preview))
+        unchanged = self.rotate(*model, "--apply", current=self.digest)
+        self.assertEqual(unchanged[-1][1], "get")
+        commands = self.rotate(*model, "--apply", current="a" * 64)
+        self.assertTrue(self.secret["immutable"])
+        self.assertNotIn(self.secret["data"]["waap.data.gz"], str(commands))
+        self.assertEqual(self.change, {"offline": {"modelSecret": self.secret["metadata"]["name"],
+                                                   "modelSHA256": self.digest}})
+        self.assertIn("rollout", commands[-1])
+        basic = self.rotate("--basic", "--apply", current=self.digest, helm="v3.20.0")
+        self.assertFalse(any("create" in c for c in basic))
+        self.assertEqual(self.change, {"offline": {"modelSecret": "", "modelSHA256": ""}})
+
+    def test_rotate_rejects_wrong_release(self):
+        for options in (dict(chart="waf-hop-0.0.1"), dict(race=True), dict(mode="hybrid"), dict(mode="site")):
+            with self.subTest(options=options), self.assertRaises(SystemExit):
+                self.rotate("--model", str(self.model), "--apply", **options)
+        self.assertFalse(hasattr(self, "change"))
+
     def test_model_integrity(self):
         for names in (["../waap.data"], ["waap.data", "waap.data"]):
             self.pack(names)

@@ -46,6 +46,21 @@ offline:
 
 Follow the [Helm installation steps](getting-started.md#install-on-premises). The agent checks the model format and digest before becoming ready. A digest confirms that the file matches your approved copy. Verify its publisher separately.
 
+## Replace the file on an existing Helm release
+
+Use a model that you are authorized to use for your application. Check the license supplied with that download. Keep the original archive and its notices private. The installer does not obtain a license, sign in to a portal or distribute a model.
+
+For a standalone offline Helm release, put the verified `install.py` beside the **matching version** of the packaged chart. Preview the change with a local archive or raw `waap.data`.
+
+~~~sh
+python3 install.py update-model --context my-cluster --namespace inspection \
+  --release edge --model /secure/open-appsec-advanced-model.tgz
+~~~
+
+Repeat with `--apply` to create an immutable Secret and roll the pods. The new release reuses existing values and changes only the model reference and digest. The installer never sends the file to Helm. A repeated digest leaves the release alone. Keep the old Secret through the rollback window. Reserve one extra eligible node for the rolling update and allow the old pods to drain.
+
+Use `--basic` in place of `--model FILE` to explicitly return to the bundled model. A selected file that fails validation stops the change. For GitOps, update the versioned Secret reference and digest in the owning repository. Do not run this command against a controller-managed installation.
+
 ## Verify and rotate
 
 Test a normal request and an expected policy block against a private route. Check [both replicas and their readiness](operations.md#lab-acceptance-checklist). Review false positives before switching traffic. A learning grade alone cannot measure detection accuracy.
