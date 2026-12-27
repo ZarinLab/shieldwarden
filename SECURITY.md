@@ -76,3 +76,19 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
+
+## Verify the pinned runtime images
+
+After a successful protected main build, the runtime signing workflow reads
+the two exact references from `chart/waf-hop/files/images.json`. It checks
+the successful revision, signs the agent and NGINX digests in GHCR with
+Cosign and verifies them by workflow identity. It cannot change the chart
+or publish new runtime image bytes. This signature records verification
+by the chart project. It is separate from upstream build provenance.
+
+```sh
+jq -r '.agent, .nginx' chart/waf-hop/files/images.json | while read -r ref; do
+  cosign verify --certificate-identity https://github.com/ZarinLab/shieldwarden/.github/workflows/runtime-sign.yml@refs/heads/main \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" || exit 1
+done
+```

@@ -1,0 +1,56 @@
+name: Sign checked runtime digests
+on:
+  workflow_run:
+    workflows: [Main]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency: sign-verified-runtimes
+jobs:
+  sign:
+    if: >-
+      github.repository == 'ZarinLab/shieldwarden' && github.repository_id == '1499662638' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+      - name: Require a successful protected build and sign its tested runtime references
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api "$repo/actions/workflows/main.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" |
+            jq -e '.workflow_runs[0] | .head_sha == env.GITHUB_SHA and .conclusion == "success"
+              and .head_repository.full_name == env.GITHUB_REPOSITORY and .path == ".github/workflows/main.yml"'
+          gh api "$repo/contents/chart/waf-hop/files/images.json?ref=$GITHUB_SHA" --jq .content | base64 -d > images.json
+          jq -e 'keys == ["agent","nginx"]' images.json
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          identity="https://github.com/$GITHUB_WORKFLOW_REF"
+          issuer=https://token.actions.githubusercontent.com
+          for role in agent nginx; do
+            ref=$(jq -er --arg r "$role" '.[$r]' images.json)
+            [[ "$ref" == "ghcr.io/zarinlab/waf-hop-$role@"* && "${ref#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
+            if ! cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref" >/dev/null 2>&1; then
+              test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+              cosign sign --yes "$ref"
+            fi
+            cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref" >/dev/null
+          done
