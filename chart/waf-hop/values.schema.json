@@ -1313,7 +1313,10 @@
         },
         "replicas": {
           "type": "integer",
-          "minimum": 2
+          "minimum": 1
+        },
+        "singleNode": {
+          "type": "boolean"
         },
         "progressDeadlineSeconds": {
           "type": "integer",
@@ -1342,6 +1345,17 @@
         "events": {
           "$ref": "#/definitions/container"
         }
+      },
+      "if": {
+        "required": ["singleNode"],
+        "properties": {"singleNode": {"const": true}}
+      },
+      "then": {
+        "properties": {"replicas": {"const": 1}},
+        "not": {"required": ["affinity"]}
+      },
+      "else": {
+        "properties": {"replicas": {"minimum": 2}}
       },
       "required": [
         "name",

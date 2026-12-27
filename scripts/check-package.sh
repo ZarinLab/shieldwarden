@@ -25,6 +25,7 @@ compare_render -f examples/values.yaml
 compare_render -f examples/site.yaml
 compare_render -f examples/values.yaml -f examples/platform.yaml -f examples/tuning.yaml
 compare_render -f examples/site.yaml --set ciliumDenyWorld=true
+compare_render -f examples/site.yaml --set ciliumDenyWorld=true,site.hop.singleNode=true,site.hop.replicas=1
 compare_render --set offline.enabled=false
 compare_render -f examples/values.yaml -f examples/platform.yaml -f examples/backup.yaml
 compare_render -f examples/values.yaml -f examples/platform.yaml --set platform.certificates=existing

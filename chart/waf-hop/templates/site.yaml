@@ -1,5 +1,9 @@
 {{- if .Values.site.enabled }}
 {{- $s := .Values.site }}
+{{- $single := default false $s.hop.singleNode }}
+{{- if or (and $single (or (ne (int $s.hop.replicas) 1) (hasKey $s.hop "affinity"))) (and (not $single) (lt (int $s.hop.replicas) 2)) }}
+{{- fail "a single-node site requires one hop without affinity. Other sites require at least two replicas" }}
+{{- end }}
 {{- if or .Values.platform.enabled .Values.platform.backup.enabled .Values.localLearning.enabled (not .Values.offline.enabled) }}
 {{- fail "site requires offline mode and owns the complete learning stack" }}
 {{- end }}
@@ -63,11 +67,12 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: {{ $s.claim.metadata | toJson }}
 spec:
-  accessModes: [ReadWriteMany]
+  accessModes: [{{ ternary "ReadWriteOnce" "ReadWriteMany" $single }}]
   storageClassName: {{ $s.claim.storageClass | quote }}
   resources:
     requests:
       storage: {{ $s.claim.size | quote }}
+{{- if not $single }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -79,6 +84,7 @@ spec:
   unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels: {{ $s.hop.selector | toJson }}
+{{- end }}
 {{- $identities := dict }}
 {{- $services := dict }}
 {{- range $role := list "hop" "merger" "storage" }}
