@@ -15,6 +15,13 @@ class Dashboard(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def end_headers(self):
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        super().end_headers()
+
     def do_GET(self):
         emails = self.headers.get_all("X-GW-Email", [])
         subs = self.headers.get_all("X-GW-Sub", [])
@@ -28,9 +35,6 @@ class Dashboard(http.server.BaseHTTPRequestHandler):
             return self.send_error(503)
         data = PAGE.read_bytes()
         self.send_response(200)
-        self.send_header("Cache-Control", "private, no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
