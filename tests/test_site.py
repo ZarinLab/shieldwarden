@@ -95,6 +95,29 @@ class Site(unittest.TestCase):
         volumes = cron["jobTemplate"]["spec"]["template"]["spec"]["volumes"]
         self.assertTrue(volumes[1]["persistentVolumeClaim"]["readOnly"])
 
+    def test_single_node_opt_in(self):
+        args = (*SITE, *DENY)
+        original = render(*args)
+        self.assertEqual(render(*args, "--set", "site.hop.singleNode=false"), original)
+        single = render(*args, "--set", "site.hop.singleNode=true,site.hop.replicas=1")
+        claim = original["PersistentVolumeClaim", "patterns"]["spec"]
+        self.assertEqual(claim["accessModes"], ["ReadWriteMany"])
+        claim["accessModes"] = ["ReadWriteOnce"]
+        del original["PodDisruptionBudget", "edge"]
+        original["Deployment", "edge"]["spec"]["replicas"] = 1
+        # Both Services, TLS peers, policies, surge and backup stay identical.
+        self.assertEqual(single, original)
+
+    def test_single_node_rejections(self):
+        for values in ("site.hop.singleNode=true", "site.hop.singleNode=false,site.hop.replicas=1",
+                       "site.hop.singleNode=true,site.hop.replicas=0",
+                       "site.hop.singleNode=true,site.hop.replicas=1,site.hop.affinity.nodeAffinity.x=y",
+                       "site.hop.singleNode=true,site.hop.replicas=1,offline.enabled=false"):
+            with self.subTest(values=values):
+                render(*SITE, "--set", values, invalid=True)
+        render(*SITE, "--set", "site.hop.replicas=1", "--set-string",
+               "site.hop.singleNode=true", invalid=True)
+
     def test_standard_policy(self):
         docs = render(*SITE)
         self.assertFalse(any(k.startswith("Cilium") for k, _ in docs))

@@ -59,6 +59,20 @@ The [schema](../chart/waf-hop/values.schema.json) lists accepted fields.
   files are privileged inputs. Digest syntax alone cannot prove security,
   model integrity, encryption or that the agent avoids cloud calls.
 
+## Single-node sites
+
+For a cluster with one worker, set `site.hop.singleNode: true` and
+`site.hop.replicas: 1`, omit `site.hop.affinity` and select a storage
+class that supports ReadWriteOnce on that node. The chart omits the hop
+disruption budget. A node outage or drain interrupts inspection. Keep
+capacity for a second hop during rolling updates and verify the previous
+pod finishes active connections before termination.
+
+The learning claim uses ReadWriteOnce in this mode. Preserve its name,
+class, capacity and access mode on upgrades. Never toggle this option on
+an existing ReadWriteMany claim. Test a separate restore before changing
+storage. Keep the storage writer unique and back up learning off the node.
+
 ## Network boundaries
 
 Use `site.network.provider: kubernetes` with an enforcing CNI. Scope
