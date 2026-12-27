@@ -64,3 +64,15 @@ other upgrades and unresolved findings need maintainer review. A version bump on
 `main` triggers a chart release after inspection and security checks. The
 history image ships as an offline OCI archive. This workflow does not push
 images to a registry.
+
+## Verify release assets
+
+Starting with v0.5.6, download the assets into a fresh directory. Use Cosign
+to authenticate the checksum list before checking the downloaded files.
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/ZarinLab/shieldwarden/.github/workflows/main.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum -c SHA256SUMS
+```
