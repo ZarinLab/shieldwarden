@@ -92,3 +92,14 @@ jq -r '.agent, .nginx' chart/waf-hop/files/images.json | while read -r ref; do
     --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" || exit 1
 done
 ```
+
+### Platform signatures
+
+From v0.5.7, run `bash scripts/verify-peers.sh` from the matching checkout
+with jq and Cosign installed. The same check in CI requires the SmartSync
+and Shared Files image digests to be signed by their own protected release
+workflows. The separate runtime signature covers each tested agent and
+NGINX digest. Verify it using the GitHub issuer above and the identity
+`https://github.com/ZarinLab/shieldwarden/.github/workflows/runtime-sign.yml@refs/heads/main`.
+This attests to the integration tests on the pinned images. It does not
+identify a new build of the upstream agent.
