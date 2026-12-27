@@ -144,17 +144,86 @@ def install(args):
         releases = run("helm", "list", "--kube-context", args.context, "--namespace", args.namespace,
                        "--filter", "^" + args.release + "$", "--short")
         require(not releases.strip(), "Release already exists. Review upgrades separately.")
-        secret = {"apiVersion": "v1", "kind": "Secret", "immutable": True,
-                  "metadata": {"name": offline["modelSecret"], "namespace": args.namespace},
-                  "data": {"waap.data.gz": encoded}}
-        run(*kube, "-n", args.namespace, "create", "-f", "-", "-o", "name",
-            body=json.dumps(secret), sensitive=True)
-        print("Keep this separate Secret until no deployment references it:", offline["modelSecret"], flush=True)
+        create_model(kube, args.namespace, offline["modelSecret"], encoded)
     run("helm", "install", *flags, "--kube-context", args.context, rollback, "--wait", "--timeout", "15m",
         body=body)
     run("kubectl", "--context=" + args.context, "-n", args.namespace, "rollout", "status",
         "deployment/hop-" + args.release, "--timeout=15m")
     print(f"Ready. Test hop-{args.release}.{args.namespace}.svc:443 before changing traffic.")
+
+
+def create_model(kube, namespace, name, encoded):
+    secret = {"apiVersion": "v1", "kind": "Secret", "immutable": True,
+              "metadata": {"name": name, "namespace": namespace},
+              "data": {"waap.data.gz": encoded}}
+    run(*kube, "-n", namespace, "create", "-f", "-", "-o", "name",
+        body=json.dumps(secret), sensitive=True)
+    print("Keep this Secret through the rollback window:", name, flush=True)
+
+
+def update_model(argv):
+    parser = argparse.ArgumentParser(prog="install.py update-model", allow_abbrev=False,
+                                     description="Rotate the model of an existing offline Helm release.")
+    parser.add_argument("--context", required=True)
+    parser.add_argument("--namespace", required=True)
+    parser.add_argument("--release", default="edge")
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--model", type=Path, help="Approved local .tgz or raw waap.data")
+    choice.add_argument("--basic", action="store_true", help="Return to the image's bundled model")
+    parser.add_argument("--apply", action="store_true", help="Upgrade after a successful preview")
+    args = parser.parse_args(argv)
+    require(args.context.strip() and args.context == args.context.strip(), "Specify an explicit context")
+    for name in (args.namespace, args.release):
+        require(re.fullmatch("[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?", name), "Invalid resource name")
+    digest, encoded = model_data(args.model) if args.model else ("", "")
+    chart = str(chart_path())
+    target = ["--kube-context=" + args.context, "--namespace", args.namespace]
+    kube = ["kubectl", "--context=" + args.context, "--request-timeout=30s"]
+    info = run("helm", "show", "chart", chart)
+    version = re.search(r"^version: ([0-9]+[.][0-9]+[.][0-9]+)$", info, re.M)
+    require(version and re.search(r"^name: waf-hop$", info, re.M), "Expected the matching stable waf-hop chart")
+
+    def current():
+        rows = json.loads(run("helm", "list", *target, "--filter", "^" + args.release + "$", "-o", "json"))
+        require(len(rows) == 1 and rows[0]["name"] == args.release and rows[0]["namespace"] == args.namespace
+                and rows[0]["status"] == "deployed" and rows[0]["chart"] == "waf-hop-" + version[1],
+                "Expected a deployed Helm release of this exact chart version. Upgrade the chart separately.")
+        revision = str(rows[0]["revision"])
+        require(re.fullmatch("[1-9][0-9]*", revision), "Invalid release revision")
+        return revision
+
+    revision = current()
+    values = json.loads(run("helm", "get", "values", args.release, *target, "--revision", revision,
+                            "--all", "-o", "json", sensitive=True))
+    offline = values["offline"]
+    require(offline["enabled"] is True and values["site"]["enabled"] is False,
+            "Only standalone offline Helm releases support this command")
+    previous = offline.get("modelSecret", "")
+    require(bool(previous) == bool(offline.get("modelSHA256")), "Incomplete existing model settings")
+    print(f"Context {args.context}, namespace {args.namespace}, release {args.release}, revision {revision}")
+    print("Current Secret:", previous or "bundled basic model")
+    if offline.get("modelSHA256", "") == digest:
+        print("Model already selected. No change.")
+        return
+    change = {"modelSecret": "hop-model-" + secrets.token_hex(8) if digest else "", "modelSHA256": digest}
+    offline.update(change)
+    run("helm", "template", args.release, chart, "--namespace", args.namespace, "-f", "-",
+        body=json.dumps(values), sensitive=True)
+    print("New model SHA-256:", digest or "bundled basic model")
+    if not args.apply:
+        print("Preview only. Repeat with --apply to update.")
+        return
+    helm = run("helm", "version", "--template", "{{.Version}}").strip()
+    require(helm.startswith(("v3.", "v4.")), "Helm 3 or 4 required")
+    rollback = "--atomic" if helm.startswith("v3.") else "--rollback-on-failure"
+    require(current() == revision, "Release changed. Preview again.")
+    if digest:
+        create_model(kube, args.namespace, change["modelSecret"], encoded)
+    require(current() == revision, "Release changed. Review the new Secret before retrying.")
+    run("helm", "upgrade", args.release, chart, *target, "--reuse-values", "-f", "-",
+        rollback, "--wait", "--timeout", "15m", body=json.dumps({"offline": change}), sensitive=True)
+    run(*kube, "-n", args.namespace, "rollout", "status", "deployment/hop-" + args.release, "--timeout=15m")
+    print("Rollout ready. Verify inspection and retain the previous model for rollback.")
 
 
 def main():
@@ -171,9 +240,11 @@ def main():
     parser.add_argument("--ca", help="ConfigMap with the private TLS CA in ca.crt")
     parser.add_argument("--model", type=Path, help="Trusted local open-appsec .tgz or raw waap.data")
     parser.add_argument("--pull-images", action="store_true", help="Let nodes fetch missing pinned images")
-    parser.add_argument("--apply", action="store_true", help="Create a new release after validation")
-    args = parser.parse_args()
+    parser.add_argument("--apply", action="store_true", help="Install a new release. For rotation run install.py update-model --help")
     try:
+        if sys.argv[1:2] == ["update-model"]:
+            return update_model(sys.argv[2:])
+        args = parser.parse_args()
         for option in options:
             attr = option.replace("-", "_")
             if not getattr(args, attr) and args.interactive:

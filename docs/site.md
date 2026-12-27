@@ -43,6 +43,9 @@ The [schema](../chart/waf-hop/values.schema.json) lists accepted fields.
   the required addresses through configuration or host aliases.
 * Give each front door its own annotations, traffic policy and port map.
   Match the proxy listeners and preserve the original client address.
+  Each entry in `site.hop.services` defaults to
+  `allocateLoadBalancerNodePorts: false`. Set it to `true` only on a load
+  balancer that requires NodePorts. Check worker firewall rules first.
   Peer Services target the first TLS sidecar port. Bind cleartext backends
   to loopback. Verify mutual authentication and reject unknown identities.
   Reference existing Secrets or supply cert-manager `certificates` and

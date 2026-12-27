@@ -28,6 +28,7 @@ nodes:
 - role: control-plane
 - role: worker
 - role: worker
+- role: worker
 EOF
 k() { kubectl --context "$context" "$@"; }
 k create namespace inspection
@@ -57,6 +58,23 @@ elif ! python3 "$RUNNER_TEMP/install.py" --context "$context" --namespace inspec
     k -n inspection get pods
     k -n inspection get events --field-selector type=Warning
     exit 1
+fi
+if [[ "${1:-}" != platform ]]; then
+    # A third eligible node permits the surge while both old replicas serve.
+    original=$(k -n inspection get deploy hop-edge -o json | jq -er '.spec.template.spec.volumes[] | select(.name=="model").secret.secretName')
+    cp "$RUNNER_TEMP/waap.data" "$work/replacement.data"
+    printf '\n' >>"$work/replacement.data"
+    rotate=(python3 "$RUNNER_TEMP/install.py" update-model --context "$context" --namespace inspection --model "$work/replacement.data")
+    "${rotate[@]}"
+    "${rotate[@]}" --apply
+    "${rotate[@]}" --apply | grep -F 'No change.'
+    current=$(k -n inspection get deploy hop-edge -o json | jq -er '.spec.template.spec.volumes[] | select(.name=="model").secret.secretName')
+    test "$original" != "$current"
+    k -n inspection get secret "$original" "$current" -o json | jq -e '(.items|length)==2 and all(.items[]; .immutable==true)'
+    digest=$(sha256sum "$work/replacement.data" | cut -d' ' -f1)
+    k -n inspection get deploy hop-edge -o json | jq -e --arg d "$digest" '
+        .status.availableReplicas==2 and .status.updatedReplicas==2 and
+        any(.spec.template.spec.containers[] | select(.name=="agent").env[]; .name=="HOP_MODEL_SHA256" and .value==$d)'
 fi
 k -n inspection port-forward service/hop-edge 10443:443 >"$work/forward" 2>&1 &
 forward=$!
