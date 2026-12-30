@@ -4,6 +4,8 @@ set -eu
 mkdir -p /work/nginx-src /work/attachment /out/nginx/modules
 tar xzf /tmp/nginx.tgz -C /work/nginx-src --strip-components=1
 tar xzf /tmp/attachment.tgz -C /work/attachment --strip-components=1
+# Our one change to the pinned source. BUILDING.md says why.
+patch -d /work/attachment -p1 </tmp/attachment.patch
 cd /work/nginx-src
 test "$(nginx -v 2>&1)" = "nginx version: nginx/1.30.9"
 flags=$(nginx -V 2>&1 | sed -n 's/^configure arguments: //p' | sed 's/ --with-cc-opt=.*//')

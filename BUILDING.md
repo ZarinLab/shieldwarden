@@ -40,6 +40,12 @@ the public base images, Alpine packages, nginx.org and GitHub.
   server's configure options. It compiles the [attachment](https://github.com/openappsec/attachment/tree/4c88f6389e301fd1958b0448f0e0ce01888a20c5)
   and its libraries without network access. The build loads both modules
   with `nginx -t` in the final image before testing real traffic.
+  One [source change](images/attachment.patch) is applied first. NGINX
+  finalizes an HTTP/2 request itself after the attachment has answered a
+  blocked body, so the attachment now holds a reference for that second call.
+  Without it, the block page can be cut short and NGINX logs
+  `http request count is zero`. The build stops if the change no longer applies.
+  Drop it once the pinned attachment includes an equivalent fix.
 
 ```bash
 set -euo pipefail

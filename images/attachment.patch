@@ -1,0 +1,16 @@
+--- a/attachments/nginx/ngx_module/ngx_cp_hooks.c
++++ b/attachments/nginx/ngx_module/ngx_cp_hooks.c
+@@ -920,6 +920,13 @@
+ 
+     if (final_res == NGX_HTTP_FORBIDDEN) {
+         handle_inspection_success(session_data_p);
++
++        // Once the body arrives after the first read, this is the request's last reference, and NGINX
++        // finalizes an HTTP/2 request again on the NGX_DONE returned here. Hold a reference for that.
++        if (request->http_version == NGX_HTTP_VERSION_20 && request->main->count == 1) {
++            request->main->count++;
++        }
++
+         return ngx_http_cp_finalize_rejected_request(request, 0);
+     }
+ 
