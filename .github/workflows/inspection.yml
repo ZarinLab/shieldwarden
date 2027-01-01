@@ -57,8 +57,8 @@ jobs:
 
       - name: Preload pinned public images
         run: |
-          docker pull --platform linux/amd64 ghcr.io/zarinlab/waf-hop-agent@sha256:d4fdbe87499227cbe8ad354016a79e35a5c0c5f6817e82928d5f28f89d713fed
-          docker pull --platform linux/amd64 ghcr.io/zarinlab/waf-hop-nginx@sha256:1915258bb401bd2254fd126d30575a835fa1b007388a54bc7aaefc621c3a6666
+          docker pull --platform linux/amd64 ghcr.io/zarinlab/waf-hop-agent@sha256:b3b51869e0d9bc136ea3f800764cbd68de56626910eed31c320197bdb1a0d7ad
+          docker pull --platform linux/amd64 ghcr.io/zarinlab/waf-hop-nginx@sha256:9636fd8e337b352545a578bf899df36cf863903e5c8b1f395f71875f468d0be4
 
       - name: Check disconnected cold start, renewals and policy loss
         run: python3 -B tests/cold_start.py
