@@ -11,7 +11,7 @@ RUN --network=none GOARCH=$TARGETARCH go build -mod=readonly -trimpath -ldflags=
 
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 LABEL org.opencontainers.image.source="https://github.com/ZarinLab/shieldwarden"
-RUN apk upgrade --no-cache && apk add --no-cache python3 postgresql17 postgresql17-client age curl ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache 'sqlite-libs>=3.54.1-r2' python3 postgresql17 postgresql17-client age curl ca-certificates
 COPY --from=compiler /src/LICENSE /licenses/openappsec-smartsync-tuning
 COPY --from=compiler /out/tuning /usr/local/bin/tuning
 COPY --from=compiler /src/configs/ /configs/
