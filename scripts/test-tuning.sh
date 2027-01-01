@@ -17,6 +17,8 @@ docker run -d --platform linux/amd64 --network none --read-only --cap-drop ALL \
     -e TENANT="$tenant" -e ASSETS='["example.org"]' -e VIEWER_SHA256="$viewer" \
     --entrypoint sh "$image" -ec 'sleep 600' >/dev/null
 run() { docker exec "$name" "$@"; }
+# Check the installed package in the final image, even for a cached build.
+run apk info --exists 'sqlite-libs>=3.54.1-r2'
 tar cf - -C "$root" . | docker exec -i "$name" tar xf - -C /tmp
 for script in database engine; do
     docker exec -d "$name" sh "/tmp/$script.sh"
