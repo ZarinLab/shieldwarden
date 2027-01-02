@@ -276,6 +276,69 @@ class Chart(unittest.TestCase):
                 for value in (1, False, str(actual[key]), float(actual[key])):
                     self.assertFalse(limits.matches({**actual, key: value}))
 
+    def test_request_limits(self):
+        base = ("--set", "offline.gatewayIPv4=10.0.0.42")
+        data = render(*base)["ConfigMap"]["data"]
+        for line in ("client_max_body_size 10m;", "proxy_read_timeout 300s;", "proxy_send_timeout 300s;"):
+            self.assertEqual(data["nginx.conf"].count(line), 1)
+        for absent in ("limit_req", "limit_conn", "client_header_buffer_size"):
+            self.assertNotIn(absent, data["nginx.conf"])
+        self.assertEqual(json.loads(data["agent.json"]), dict(requestMinutes=1, inspectionSeconds=30))
+        uploads = ",limits.clientUploads."
+        docs = render("--set", "offline.gatewayIPv4=10.0.0.42,limits.bodyMegabytes=500,limits.headerKilobytes=60,"
+                      "limits.proxyTimeoutSeconds=120,limits.requestMinutes=15,limits.inspectionSeconds=45"
+                      + uploads + "enabled=true" + uploads + "perMinute=90" + uploads + "burst=0" + uploads + "open=7"
+                      + uploads + "ignorePaths={/a.b,/c/}")
+        conf = docs["ConfigMap"]["data"]["nginx.conf"]
+        for line in ("client_max_body_size 500m;", "client_header_buffer_size 60k;", "large_client_header_buffers 2 30k;",
+                     "proxy_read_timeout 120s;", '"~^(/a[.]b|/c/)" "";', "zone=uploads_rate:2m rate=90r/m;",
+                     "limit_req zone=uploads_rate;", "limit_conn uploads_open 7;", "limit_req_dry_run on;",
+                     "limit_conn_dry_run on;"):
+            self.assertEqual(conf.count(line), 1, line)
+        self.assertEqual(json.loads(docs["ConfigMap"]["data"]["agent.json"]), dict(requestMinutes=15, inspectionSeconds=45))
+        agent = docs["Deployment"]["spec"]["template"]["spec"]["containers"][1]
+        self.assertIn(dict(name="runtime", mountPath="/opt/limits/agent.json", subPath="agent.json", readOnly=True),
+                      agent["volumeMounts"])
+        enforced = render(*base, "--set", "limits.clientUploads.enabled=true,limits.clientUploads.enforce=true")
+        self.assertEqual(enforced["ConfigMap"]["data"]["nginx.conf"].count("_dry_run off;"), 2)
+        for bad in ("bodyMegabytes=0", "headerKilobytes=61", "headerKilobytes=1", "requestMinutes=0", "requestMinutes=61",
+                    "inspectionSeconds=2", "proxyTimeoutSeconds=0", "other=1", "clientUploads.open=0",
+                    "clientUploads.enforce=true", "clientUploads.ignorePaths={a}", "clientUploads.ignorePaths={/}",
+                    "clientUploads.ignorePaths={/a|/}", '"clientUploads.ignorePaths={/a b}"'):
+            with self.subTest(bad=bad):
+                render(*base, "--set", "limits." + bad, valid=False)
+        render("--set", "offline.enabled=false,limits.bodyMegabytes=50")
+        for bad in ("requestMinutes=5", "inspectionSeconds=45"):
+            render("--set", "offline.enabled=false,limits." + bad, valid=False)
+
+    def test_chosen_limits_reach_readiness(self):
+        spec = importlib.util.spec_from_file_location("inspection", CHART / "files/inspection.py")
+        limits = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(limits)
+        with tempfile.TemporaryDirectory() as tmp:
+            limits.LIMITS = Path(tmp) / "agent.json"
+            self.assertEqual(limits.budgets(), limits.BUDGETS)
+            limits.LIMITS.write_text('{"requestMinutes":15,"inspectionSeconds":45}')
+            settings = Path(tmp) / "cp-nano-http-transaction-handler-conf.json"
+            settings.write_text('{"HTTP manager":{}}')
+            limits.configure(Path(tmp))
+            manager = json.loads(settings.read_bytes())["HTTP manager"]
+            self.assertEqual(manager["NGINX transaction entry timeout minutes"], [{"value": 15}])
+            self.assertEqual(manager["NGINX request processing timeout msec"], [{"value": 45000}])
+            self.assertEqual(manager["Max Sessions Per Minute"], [{"value": 0}])
+            live = dict(fail_open_timeout=350, req_header_thread_timeout_msec=750, req_body_thread_timeout_msec=1000,
+                        req_proccessing_timeout_msec=45000, transaction_entry_timeout_minutes=15, max_sessions_per_minute=0,
+                        is_fail_open_mode_enabled=0, is_fail_open_mode_hold_enabled=0, nginx_inspection_mode=0,
+                        is_async_mode_enabled=0, min_retries_for_verdict=3)
+            self.assertTrue(limits.matches(live))
+            for key, value in (("transaction_entry_timeout_minutes", 1), ("req_proccessing_timeout_msec", 30000),
+                               ("max_sessions_per_minute", 1000)):
+                self.assertFalse(limits.matches({**live, key: value}))
+            for broken in ('{}', '{"requestMinutes":0,"inspectionSeconds":30}', '{"requestMinutes":"1","inspectionSeconds":30}', 'x'):
+                limits.LIMITS.write_text(broken)
+                with self.assertRaises((KeyError, ValueError)):
+                    limits.budgets()
+
     def test_disconnected_invalid(self):
         for address in ("", "1.1.1.1", "169.254.169.254", "10.0.0.999", "10.1.1.1:80",
                         "10.0.0.1;return 200", "127.0.0.1", "172.32.0.1", "::1", "backend.local"):

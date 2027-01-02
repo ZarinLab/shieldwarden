@@ -20,6 +20,17 @@ Helm merges overrides with the defaults in `values.yaml`. The chart rejects unkn
 | `gateway.port` | `80` | HTTP Service port, 1–65535. The gateway pod’s target port can differ. |
 | `shutdown.endpointRemovalSeconds` | `5` | Wait 1–60 seconds for endpoints to withdraw before sending NGINX SIGQUIT. |
 | `shutdown.workerTimeoutSeconds` | `55` | Allow 1–300 seconds for active NGINX requests to finish after SIGQUIT or a reload. |
+| `limits.bodyMegabytes` | `10` | Largest request body in MiB, 1–10240. A larger one gets 413. |
+| `limits.headerKilobytes` | `0` | A request’s headers in total in KiB, 8–60. `0` keeps the NGINX defaults. |
+| `limits.proxyTimeoutSeconds` | `300` | Longest pause between two reads from or writes to the gateway, 1–3600 seconds. Active streams can last longer. |
+| `limits.requestMinutes` | `1` | Offline only. Time for one request to arrive in full, 1–60 minutes. A slower upload gets 403. |
+| `limits.inspectionSeconds` | `30` | Offline only. Time one request may spend in inspection, 3–300 seconds. Upload time does not count. |
+| `limits.clientUploads.enabled` | `false` | Count requests with a body per client address. |
+| `limits.clientUploads.enforce` | `false` | Answer 429 above the counts. `false` only logs a warning. |
+| `limits.clientUploads.perMinute` | `600` | Requests with a body one address may start each minute. |
+| `limits.clientUploads.burst` | `600` | Requests allowed above that rate at once. |
+| `limits.clientUploads.open` | `200` | Requests with a body one address may hold open. |
+| `limits.clientUploads.ignorePaths` | `[]` | Path prefixes that do not count, such as a telemetry endpoint. |
 | `localLearning.enabled` | `false` | Enable [private learning](../../docs/learning.md) only with offline inspection. |
 | `localLearning.mergerIPv4` | `""` | Dedicated private SmartSync Service IP. |
 | `localLearning.storageIPv4` | `""` | Dedicated private Shared Files Service IP. |
@@ -65,10 +76,11 @@ Use the paired ShieldWarden runtime images. The agent requires a preinstalled en
 | Routing | ClusterIP TCP 443 to NGINX 8443. HTTP/1.1 to the gateway with WebSocket upgrade support. Other requests send `Connection: close` to the gateway. |
 | Placement | Two replicas on distinct nodes. One surge pod, zero unavailable during a normal rollout. The disruption budget requests one available replica. |
 | Resources | Per pod, NGINX requests 100m CPU and 128 MiB and is limited to 1 CPU and 512 MiB. The agent requests 250m CPU and 2 GiB and is limited to 2 CPUs and 4 GiB. Measure real consumption. |
-| Limits | NGINX request body up to 10 MiB. Proxy read and send timeouts are 300 seconds between operations. Active streams can last longer. |
 | Isolation | NGINX runs as UID/GID 10002 and the agent as 10001. Both drop all capabilities and use read-only roots. The pod uses the runtime default seccomp profile. NGINX writes to ephemeral run and cache directories. The agent uses pod-local scratch, watchdog and engine state. |
 | Storage | Pod group 10003 grants access to shared memory and readiness files. Only NGINX mounts the read-only TLS Secret (0440). Kubernetes service account token automounting is disabled. Agent configuration, data and logs are pod-local. Hybrid learning storage must outlive pods. |
 | Rollout | The template hashes the generated ConfigMap. Use new names when rotating an external certificate or CA bundle. Their contents are outside that hash. |
+
+See [request limits](https://github.com/ZarinLab/shieldwarden/blob/main/docs/operations.md#request-limits) before raising a limit.
 
 The proxy reserves `/__hop_block.txt` and `/__hop_allow.txt` for loopback checks. Do not reuse these paths in application routes. Hybrid mode creates no network policies. See the [offline guide](https://github.com/ZarinLab/shieldwarden/blob/main/OFFLINE.md) for the egress policy, cold-start procedure and limitations. Review the [example](https://github.com/ZarinLab/shieldwarden/tree/main/examples) before connecting a gateway.
 

@@ -48,6 +48,39 @@ class Site(unittest.TestCase):
                    "site.bundles[0]." + source + r".inspection\.py=bad", invalid=True)
         render(*SITE, "--set-string", flag + "=yes", invalid=True)
 
+    def test_limits_are_opt_in_and_roll_the_pods(self):
+        def parts(docs):
+            pod = docs["Deployment", "edge"]["spec"]["template"]["spec"]
+            return pod, [name for kind, name in docs if kind == "ConfigMap" and name.startswith("edge-limits-")]
+        before = render(*SITE, "--set", "limits.bodyMegabytes=500")
+        self.assertEqual(before, render(*SITE))
+        on = "site.useLimits=true"
+        docs = render(*SITE, "--set", on)
+        pod, (name,) = parts(docs)
+        self.assertEqual({key for key in docs} - {key for key in before}, {("ConfigMap", name)})
+        self.assertEqual(set(docs["ConfigMap", name]["data"]), {"agent.json", "http.conf", "location.conf"})
+        self.assertIn(dict(name="limits", configMap=dict(name=name)), pod["volumes"])
+        paths = [[m["mountPath"] for m in c["volumeMounts"] if m["name"] == "limits"] for c in pod["containers"]]
+        self.assertEqual(paths[:2], [["/etc/nginx/limits/http.conf", "/etc/nginx/limits/location.conf"],
+                                     ["/opt/limits/agent.json"]])
+        # Only the addition changes, and another value gives another name.
+        for container in pod["containers"]:
+            container["volumeMounts"] = [m for m in container["volumeMounts"] if m["name"] != "limits"]
+        pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "limits"]
+        del docs["ConfigMap", name]
+        self.assertEqual(docs, before)
+        _, (other,) = parts(render(*SITE, "--set", on + ",limits.requestMinutes=2"))
+        self.assertNotEqual(name, other)
+        render(*SITE, "--set", on + ",limits.clientUploads.enforce=true", invalid=True)
+        render(*SITE, "--set-string", "site.useLimits=yes", invalid=True)
+        volumes = yaml.safe_load((ROOT / "examples/site.yaml").read_text())["site"]["hop"]["volumes"]
+        volumes.append(dict(name="limits", emptyDir={}))
+        render(*SITE, "--set", on, "--set-json", "site.hop.volumes=" + json.dumps(volumes), invalid=True)
+        for role, path in (("proxy", "/etc/nginx/limits"), ("agent", "/opt/limits/agent.json")):
+            mounts = yaml.safe_load((ROOT / "examples/site.yaml").read_text())["site"]["hop"][role]["volumeMounts"]
+            mounts.append(dict(name=mounts[0]["name"], mountPath=path))
+            render(*SITE, "--set", on, "--set-json", f"site.hop.{role}.volumeMounts=" + json.dumps(mounts), invalid=True)
+
     def test_companion_bundle(self):
         flag = "site.bundles[0].includeCompanionDrain"
         base = "site.bundles[0]."

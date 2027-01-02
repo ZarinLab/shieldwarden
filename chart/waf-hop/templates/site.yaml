@@ -10,6 +10,36 @@
 {{- if and (eq $s.network.provider "external") .Values.ciliumDenyWorld }}
 {{- fail "external network policy must have a single owner" }}
 {{- end }}
+{{- $limits := dict }}
+{{- if $s.useLimits }}
+{{- if and .Values.limits.clientUploads.enforce (not .Values.limits.clientUploads.enabled) }}
+{{- fail "limits.clientUploads.enforce requires limits.clientUploads.enabled" }}
+{{- end }}
+{{- $limits = include "limits.site" . | fromJson }}
+{{- range $s.bundles }}
+{{- if eq .metadata.name $limits.name }}{{ fail "the limits ConfigMap name is reserved" }}{{ end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $limits.name }}
+  labels: {{ include "hop.siteLabels" (list $s.hop $) }}
+data: {{ $limits.data | toJson }}
+{{- range $s.hop.volumes }}
+{{- if eq .name "limits" }}{{ fail "the limits volume and its paths are reserved when site.useLimits is enabled" }}{{ end }}
+{{- end }}
+{{- range $container := list $s.hop.proxy $s.hop.agent }}
+{{- range $mount := $container.volumeMounts }}
+{{- if or (eq $mount.name "limits") (hasPrefix "/etc/nginx/limits" $mount.mountPath) (hasPrefix "/opt/limits" $mount.mountPath) }}{{ fail "the limits volume and its paths are reserved when site.useLimits is enabled" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- $_ := set $s.hop.proxy "volumeMounts" (concat (default list $s.hop.proxy.volumeMounts) (list
+      (dict "name" "limits" "mountPath" "/etc/nginx/limits/http.conf" "subPath" "http.conf" "readOnly" true)
+      (dict "name" "limits" "mountPath" "/etc/nginx/limits/location.conf" "subPath" "location.conf" "readOnly" true))) }}
+{{- $_ := set $s.hop.agent "volumeMounts" (append (default list $s.hop.agent.volumeMounts) (dict "name" "limits" "mountPath" "/opt/limits/agent.json" "subPath" "agent.json" "readOnly" true)) }}
+{{- $_ := set $s.hop "volumes" (append (default list $s.hop.volumes) (dict "name" "limits" "configMap" (dict "name" $limits.name))) }}
+{{- end }}
 {{- range $bundle := $s.bundles }}
 ---
 apiVersion: v1
