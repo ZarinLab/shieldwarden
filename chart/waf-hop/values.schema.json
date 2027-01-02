@@ -13,7 +13,8 @@
     "platform",
     "site",
     "ciliumDenyWorld",
-    "tuning"
+    "tuning",
+    "limits"
   ],
   "properties": {
     "host": {
@@ -547,6 +548,9 @@
             },
             "backup": {
               "$ref": "#/definitions/backup"
+            },
+            "useLimits": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -786,6 +790,99 @@
           ]
         }
       }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bodyMegabytes",
+        "headerKilobytes",
+        "proxyTimeoutSeconds",
+        "requestMinutes",
+        "inspectionSeconds",
+        "clientUploads"
+      ],
+      "properties": {
+        "bodyMegabytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10240
+        },
+        "headerKilobytes": {
+          "anyOf": [
+            {
+              "enum": [
+                0
+              ]
+            },
+            {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 60
+            }
+          ]
+        },
+        "proxyTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "requestMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "inspectionSeconds": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 300
+        },
+        "clientUploads": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "enforce": {
+              "type": "boolean"
+            },
+            "perMinute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "burst": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "open": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "ignorePaths": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 50,
+              "items": {
+                "type": "string",
+                "pattern": "^/[A-Za-z0-9/_.-]+$",
+                "maxLength": 200
+              }
+            }
+          },
+          "required": [
+            "enabled",
+            "enforce",
+            "perMinute",
+            "burst",
+            "open",
+            "ignorePaths"
+          ]
+        }
+      }
     }
   },
   "definitions": {
@@ -827,11 +924,15 @@
         },
         "includeInspection": {
           "type": "boolean",
-          "enum": [true]
+          "enum": [
+            true
+          ]
         },
         "includeCompanionDrain": {
           "type": "boolean",
-          "enum": [true]
+          "enum": [
+            true
+          ]
         },
         "text": {
           "type": "object",
@@ -1347,15 +1448,33 @@
         }
       },
       "if": {
-        "required": ["singleNode"],
-        "properties": {"singleNode": {"const": true}}
+        "required": [
+          "singleNode"
+        ],
+        "properties": {
+          "singleNode": {
+            "const": true
+          }
+        }
       },
       "then": {
-        "properties": {"replicas": {"const": 1}},
-        "not": {"required": ["affinity"]}
+        "properties": {
+          "replicas": {
+            "const": 1
+          }
+        },
+        "not": {
+          "required": [
+            "affinity"
+          ]
+        }
       },
       "else": {
-        "properties": {"replicas": {"minimum": 2}}
+        "properties": {
+          "replicas": {
+            "minimum": 2
+          }
+        }
       },
       "required": [
         "name",

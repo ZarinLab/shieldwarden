@@ -138,6 +138,30 @@ node budget and the gateway's own drain settings separately.
 3. Restore the previous reviewed configuration, image digests, trust references and routes. Confirm each replacement qualifies before proceeding. Keep the learning store intact. Investigate compatibility separately on a restored copy.
 4. Repeat the acceptance checks, including learning and event delivery. Remove temporary lab resources only after confirming no traffic or storage depends on them.
 
+### Request limits
+
+Set size, time and rate limits under `limits` in the values. The
+[reference](../chart/waf-hop/README.md#values) lists them with their ranges.
+Every change rolls the pods.
+
+- Raise `bodyMegabytes` and `requestMinutes` together. The agent forgets a
+  request that has not arrived in full after `requestMinutes` and refuses the
+  rest. 500 MiB over a 5 Mbit/s line takes about 14 minutes.
+- A longer `requestMinutes` also keeps unfinished requests in the agent's
+  memory for longer, even after the client has gone. Alert on the agent's
+  memory before raising it.
+- A large archive can use up `inspectionSeconds`. Measure your own files, and
+  watch latency when raising it.
+- `headerKilobytes` stops at 60 because the attachment passes headers on in
+  pieces below 64 KiB.
+
+`clientUploads` counts requests with a body per client address. Start with
+`enabled: true` and `enforce: false`. NGINX then logs a warning with the
+client address for each request above a count, and refuses none. Many people
+can share one address, so read a normal week of warnings before enforcing. An
+address counts on each replica separately. Anything listed in `ignorePaths`
+bypasses the count.
+
 ### Offline inspection deadlines
 
 The offline agent checks the effective attachment settings before admitting
@@ -150,7 +174,7 @@ block event. Check the attachment and handler timings alongside policy logs.
 | Header worker | 750 ms |
 | Body worker per invocation | 1,000 ms |
 | Verdict poll interval | 350 ms |
-| Cumulative request inspection | 30 s |
+| Cumulative request inspection | `limits.inspectionSeconds`, 30 s by default |
 
 Three polls at the previous 50 ms interval could expire after 150 ms even
 when the outer worker had more time. The vendor setting named

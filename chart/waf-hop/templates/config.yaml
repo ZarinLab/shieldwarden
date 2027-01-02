@@ -21,6 +21,12 @@
 {{- else if or $p.tenant $p.backup.enabled $p.storage.existingClaim -}}
   {{- fail "platform settings require platform.enabled" -}}
 {{- end -}}
+{{- if and (not .Values.offline.enabled) (or (ne (int .Values.limits.requestMinutes) 1) (ne (int .Values.limits.inspectionSeconds) 30)) -}}
+  {{- fail "limits.requestMinutes and limits.inspectionSeconds require offline mode" -}}
+{{- end -}}
+{{- if and .Values.limits.clientUploads.enforce (not .Values.limits.clientUploads.enabled) -}}
+  {{- fail "limits.clientUploads.enforce requires limits.clientUploads.enabled" -}}
+{{- end -}}
 {{- if $l.enabled -}}
   {{- if or (not .Values.offline.enabled) (not $l.tenant) (not $l.clientSecret) (not $l.mergerIPv4) (not $l.storageIPv4) (eq $l.clientSecret .Values.tlsSecret) (eq .Values.learning.merger .Values.learning.storage) (ne (len (uniq (list $l.mergerIPv4 $l.storageIPv4 .Values.offline.gatewayIPv4))) 3) -}}
     {{- fail "localLearning requires offline mode, tenant UUID, dedicated clientSecret and distinct gateway and peer services" -}}
@@ -53,6 +59,7 @@ data:
   check.py: |
     {{- .Files.Get "files/check.py" | nindent 4 }}
   {{- if .Values.offline.enabled }}
+  agent.json: {{ include "limits.agent" . | quote }}
   inspection.py: |
     {{- .Files.Get "files/inspection.py" | nindent 4 }}
   offline.py: |

@@ -11,6 +11,27 @@ gateway:
 shutdown:
   endpointRemovalSeconds: 5
   workerTimeoutSeconds: 55
+# Size, time and rate limits. A change rolls the pods.
+limits:
+  # Largest request body, in MiB. A larger one gets 413.
+  bodyMegabytes: 10
+  # A request's headers in total, in KiB. 0 keeps the NGINX defaults.
+  headerKilobytes: 0
+  # Longest pause between two reads from, or writes to, the gateway.
+  proxyTimeoutSeconds: 300
+  # Offline only. How long one request, upload included, may take to arrive.
+  requestMinutes: 1
+  # Offline only. Time one request may spend in inspection, upload time excluded.
+  inspectionSeconds: 30
+  # Requests with a body, per client address. Logs only until enforce is true.
+  clientUploads:
+    enabled: false
+    enforce: false
+    perMinute: 600
+    burst: 600
+    open: 200
+    # Path prefixes that do not count.
+    ignorePaths: []
 # For hybrid or local sharing. Existing private services in this release's namespace.
 learning:
   merger: waf-learning-svc

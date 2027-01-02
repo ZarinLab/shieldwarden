@@ -241,6 +241,7 @@ spec:
             {{- range $file := list "offline.py" "offline.json" "inspection.py" }}
             - {name: runtime, mountPath: /opt/hop/{{ $file }}, subPath: {{ $file }}, readOnly: true}
             {{- end }}
+            - {name: runtime, mountPath: /opt/limits/agent.json, subPath: agent.json, readOnly: true}
             {{- end }}
             {{- with .Values.trustBundle }}
             - {name: trust, mountPath: /opt/hop/ca.crt, subPath: ca.crt, readOnly: true}
@@ -305,6 +306,7 @@ spec:
               - {key: peers.json, path: peers.json}
               - {key: relay.py, path: relay.py}
               {{- end }}
+              - {key: agent.json, path: agent.json}
               - {key: inspection.py, path: inspection.py}
               - {key: offline.py, path: offline.py}
               - {key: offline.json, path: offline.json}

@@ -137,6 +137,26 @@ on either IP family must keep the hook waiting even when all other sockets
 have only unacknowledged output. Test a stalled client separately and
 check both termination messages and exit codes.
 
+### Limits from the values
+
+A site supplies its own proxy files, so the `limits` values apply only after
+`site.useLimits: true`. The chart then renders one ConfigMap and mounts it in
+both containers. Its name contains a hash of the content, so a change rolls the
+pods.
+
+| File | Use |
+| --- | --- |
+| `/etc/nginx/limits/http.conf` | `include` once in the `http` block. |
+| `/etc/nginx/limits/location.conf` | `include` in each `location` that proxies. |
+| `/opt/limits/agent.json` | Read by the chart's `inspection.py`. Requires `includeInspection`. |
+
+Remove your own copies of these directives, because a value set in a `server` or
+`location` block overrides the included one: `client_max_body_size`,
+`proxy_read_timeout`, `proxy_send_timeout` and, when `headerKilobytes` is set,
+`client_header_buffer_size` and `large_client_header_buffers`. With
+`clientUploads` enabled, `location.conf` also sets the dry run mode, status and
+log level for every `limit_req` and `limit_conn` in that location.
+
 ### Request inspection limits
 
 For a custom offline bootstrap, set `includeInspection: true` on a
